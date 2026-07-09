@@ -1,36 +1,56 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Portal Sekolah - E-Rapor Linker
 
-## Getting Started
+Prototipe portal sekolah berbasis **Next.js 16 + React 19 + Prisma + PostgreSQL** dengan autentikasi multi-role dan modul **E-Rapor Linker** untuk mengekspor nilai siswa ke format Excel yang siap impor ke aplikasi E-Rapor resmi Kemendikbud.
 
-First, run the development server:
+## Fitur Prototipe
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+- **Autentikasi multi-role**: Admin/TU, Guru/Wali Kelas, Siswa, dan Orang Tua.
+- **Master data**: pengguna, kelas, mata pelajaran, pembelajaran (guru + kelas + mapel).
+- **Input nilai**: nilai harian dan nilai sumatif dengan bobot per pembelajaran.
+- **E-Rapor Linker**: rekap nilai per kelas/mapel dan unduh `.xlsx` yang dapat disesuaikan dengan template impor E-Rapor.
+- **Dashboard per role**: setiap peran melihat data yang relevan.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Menjalankan di Lokal
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. Pastikan PostgreSQL berjalan dan DATABASE_URL benar. Salin konfigurasi:
+   ```bash
+   cp .env.example .env
+   ```
+2. Jalankan migrasi Prisma:
+   ```bash
+   npx prisma db push
+   ```
+3. Isi data awal:
+   ```bash
+   node prisma/seed.mjs
+   ```
+4. Jalankan dev server:
+   ```bash
+   npm run dev
+   ```
+5. Buka http://localhost:3000.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Akun bawaan dari seed:
+- Admin: `admin@example.com` / `admin123`
+- Guru: `guru@example.com` / `admin123`
+- Siswa: `andi@example.com` / `admin123`
+- Orang tua: `ortu@example.com` / `admin123`
 
-## Learn More
+## Teknologi
 
-To learn more about Next.js, take a look at the following resources:
+- Next.js 16 App Router + React 19 + TypeScript
+- Tailwind CSS 4
+- Prisma + PostgreSQL
+- `jose` untuk JWT session
+- `bcryptjs` untuk hash password
+- `xlsx` (SheetJS) untuk ekspor Excel
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Catatan Integrasi E-Rapor
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+File hasil ekspor disusun dengan kolom `NISN`, `Nama`, `Nilai Harian`, `Nilai Sumatif`, `Nilai Akhir`, `KKM`, `Capaian`, dan `Deskripsi`. Untuk produksi, sesuaikan urutan kolom dan nama sheet agar sama persis dengan template **Download Format Nilai** di aplikasi E-Rapor jenjang masing-masing.
 
-## Deploy on Vercel
+## Selanjutnya
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Modul CBT/ujian online dengan fitur anti-kecurangan (pengacakan soal, full-screen, timer, one-session token).
+- Sinkronisasi data siswa dari Dapodik.
+- Penyesuaian format ekspor `.xls` sesuai E-Rapor SD/SMP/SMA.
