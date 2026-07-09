@@ -56,10 +56,14 @@ export default async function DashboardPage() {
           <>
             <ActionCard href="/siswa/nilai" title="Lihat Nilai" desc={`Kelas ${user.student.class?.name ?? "-"}`} />
             <ActionCard href="/siswa/ujian" title="Ikut Ujian" desc="CBT dengan anti-kecurangan" />
+            <ActionCard href="/siswa/notifikasi" title="Notifikasi" desc="Pemberitahuan nilai dan pengumuman" />
           </>
         )}
         {user.role === Role.PARENT && isParent(user) && (
-          <ActionCard href="/orang-tua" title="Monitor Anak" desc={`Jumlah anak: ${user.parent.children.length}`} />
+          <>
+            <ActionCard href="/orang-tua" title="Monitor Anak" desc={`Jumlah anak: ${user.parent.children.length}`} />
+            <ActionCard href="/orang-tua/notifikasi" title="Notifikasi" desc="Pemberitahuan perkembangan anak" />
+          </>
         )}
       </section>
     </main>

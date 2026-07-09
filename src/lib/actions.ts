@@ -20,6 +20,7 @@ import {
   UserSchema,
 } from "@/lib/definitions";
 import { headers } from "next/headers";
+import { emitNotification } from "@/lib/socket";
 
 function flattenErrors(error: z.ZodError<unknown>): Record<string, string[]> {
   const fieldErrors = error?.flatten?.().fieldErrors ?? {};
@@ -215,7 +216,7 @@ export async function createScore(
 
   const [student, classSubject] = await Promise.all([
     prisma.student.findUnique({ where: { id: validated.data.studentId } }),
-    prisma.classSubject.findUnique({ where: { id: validated.data.classSubjectId } }),
+    prisma.classSubject.findUnique({ where: { id: validated.data.classSubjectId }, include: { subject: true } }),
   ]);
 
   if (!student || !classSubject || student.classId !== classSubject.classId) {
@@ -229,7 +230,12 @@ export async function createScore(
     }
   }
 
-  await prisma.score.create({
+  const studentWithParents = await prisma.student.findUnique({
+    where: { id: validated.data.studentId },
+    include: { user: true, parentLinks: { include: { parent: { include: { user: true } } } } },
+  });
+
+  const score = await prisma.score.create({
     data: {
       studentId: validated.data.studentId,
       classSubjectId: validated.data.classSubjectId,
@@ -239,6 +245,50 @@ export async function createScore(
       description: validated.data.description,
     },
   });
+
+  if (studentWithParents) {
+    const title = `Nilai ${validated.data.type === "SUMATIF" ? "Sumatif" : "Harian"} baru`;
+    const message = `Nilai ${validated.data.type.toLowerCase()} ${validated.data.value} untuk ${studentWithParents.user.name} di mapel ${classSubject.subject?.name ?? ""}`;
+    const data = JSON.stringify({
+      scoreId: score.id,
+      studentId: score.studentId,
+      classSubjectId: score.classSubjectId,
+      type: score.type,
+      value: score.value,
+    });
+
+    const recipientUserIds = [studentWithParents.user.id];
+    for (const link of studentWithParents.parentLinks) {
+      if (link.parent.user) {
+        recipientUserIds.push(link.parent.user.id);
+      }
+    }
+
+    const notification = await prisma.notification.create({
+      data: {
+        type: "SCORE",
+        title,
+        message,
+        data,
+        recipients: {
+          create: recipientUserIds.map((userId) => ({ userId })),
+        },
+      },
+      include: { recipients: true },
+    });
+
+    for (const userId of recipientUserIds) {
+      emitNotification(userId, {
+        id: notification.id,
+        type: "SCORE",
+        title,
+        message,
+        data,
+        read: false,
+        createdAt: notification.createdAt,
+      });
+    }
+  }
 
   revalidatePath("/guru/scores");
   return { success: true, message: "Nilai berhasil disimpan" };
@@ -505,4 +555,54 @@ export async function submitExam(formData: FormData) {
   });
 
   redirect(`/siswa/ujian/${token}/result`);
+}
+
+export async function getNotifications() {
+  const session = await getSession();
+  if (!session) return [];
+
+  const recipients = await prisma.notificationRecipient.findMany({
+    where: { userId: session.userId },
+    include: {
+      notification: true,
+    },
+    orderBy: { notification: { createdAt: "desc" } },
+    take: 50,
+  });
+
+  return recipients.map((r) => ({
+    id: r.notification.id,
+    recipientId: r.id,
+    type: r.notification.type,
+    title: r.notification.title,
+    message: r.notification.message,
+    data: r.notification.data,
+    read: r.read,
+    createdAt: r.notification.createdAt,
+  }));
+}
+
+export async function getUnreadNotificationCount() {
+  const session = await getSession();
+  if (!session) return 0;
+
+  return prisma.notificationRecipient.count({
+    where: { userId: session.userId, read: false },
+  });
+}
+
+export async function markNotificationsAsRead(recipientIds: string[]) {
+  const session = await getSession();
+  if (!session) return { message: "Belum login" };
+
+  await prisma.notificationRecipient.updateMany({
+    where: {
+      id: { in: recipientIds },
+      userId: session.userId,
+      read: false,
+    },
+    data: { read: true, readAt: new Date() },
+  });
+
+  return { success: true };
 }

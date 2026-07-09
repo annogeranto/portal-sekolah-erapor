@@ -1,11 +1,14 @@
 import { getSession } from "@/lib/session";
 import { roleLabels } from "@/lib/definitions";
-import { logout } from "@/lib/actions";
+import { getUnreadNotificationCount, logout } from "@/lib/actions";
 import Link from "next/link";
+import { NotificationBell } from "./NotificationBell";
 
 export async function Nav() {
   const session = await getSession();
   if (!session) return null;
+
+  const count = await getUnreadNotificationCount();
 
   return (
     <header className="border-b bg-white px-4 py-3 dark:bg-zinc-900">
@@ -17,6 +20,7 @@ export async function Nav() {
           <span className="text-zinc-600 dark:text-zinc-300">
             {session.name} &middot; {roleLabels[session.role]}
           </span>
+          <NotificationBell userId={session.userId} initialCount={count} />
           <form action={logout}>
             <button
               type="submit"
