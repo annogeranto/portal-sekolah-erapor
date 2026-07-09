@@ -1,0 +1,219 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  TEACHER
+  STUDENT
+  PARENT
+}
+
+enum ScoreType {
+  HARIAN
+  SUMATIF
+}
+
+enum QuestionType {
+  MULTIPLE_CHOICE
+}
+
+enum AttemptStatus {
+  STARTED
+  SUBMITTED
+  ABORTED
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  name      String
+  role      Role
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  student Student?
+  teacher Teacher?
+  parent  Parent?
+  notifications NotificationRecipient[]
+}
+
+model Class {
+  id            String         @id @default(cuid())
+  name          String
+  level         String?
+  academicYear  String?
+  createdAt     DateTime       @default(now())
+  students      Student[]
+  classSubjects ClassSubject[]
+}
+
+model Student {
+  id      String  @id @default(cuid())
+  userId  String  @unique
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  nisn    String? @unique
+  classId String
+  class   Class   @relation(fields: [classId], references: [id], onDelete: Cascade)
+
+  scores      Score[]
+  parentLinks ParentStudent[]
+  attempts    ExamAttempt[]
+}
+
+model Teacher {
+  id     String @id @default(cuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  classSubjects ClassSubject[]
+}
+
+model Parent {
+  id     String @id @default(cuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  children ParentStudent[]
+}
+
+model ParentStudent {
+  id        String  @id @default(cuid())
+  parentId  String
+  parent    Parent  @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  studentId String
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([parentId, studentId])
+}
+
+model Subject {
+  id    String @id @default(cuid())
+  code  String @unique
+  name  String
+
+  classSubjects ClassSubject[]
+}
+
+model ClassSubject {
+  id            String    @id @default(cuid())
+  classId       String
+  class         Class     @relation(fields: [classId], references: [id], onDelete: Cascade)
+  subjectId     String
+  subject       Subject   @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  teacherId     String?
+  teacher       Teacher?  @relation(fields: [teacherId], references: [id], onDelete: SetNull)
+  kkm           Int?
+  weightDaily   Int       @default(50)
+  weightSum     Int       @default(50)
+  scores        Score[]
+  exams         Exam[]
+
+  @@unique([classId, subjectId])
+}
+
+model Score {
+  id             String    @id @default(cuid())
+  studentId      String
+  student        Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  classSubjectId String
+  classSubject   ClassSubject @relation(fields: [classSubjectId], references: [id], onDelete: Cascade)
+  type           ScoreType
+  value          Int
+  weight         Int       @default(100)
+  description    String?
+  createdAt      DateTime  @default(now())
+  evaluatedAt    DateTime  @default(now())
+
+  @@index([studentId, classSubjectId, type])
+}
+
+model Exam {
+  id              String   @id @default(cuid())
+  title           String
+  classSubjectId  String
+  classSubject    ClassSubject @relation(fields: [classSubjectId], references: [id], onDelete: Cascade)
+  durationMinutes Int      @default(60)
+  instructions    String?
+  isActive        Boolean  @default(true)
+  maxAttempts     Int      @default(1)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  questions       Question[]
+  attempts        ExamAttempt[]
+}
+
+model Question {
+  id            String      @id @default(cuid())
+  examId        String
+  exam          Exam        @relation(fields: [examId], references: [id], onDelete: Cascade)
+  type          QuestionType @default(MULTIPLE_CHOICE)
+  text          String
+  options       String      // JSON array of option labels
+  correctAnswer String?     // index or label; can be null if not auto-graded
+  weight        Int         @default(1)
+  order         Int         @default(0)
+  answers       ExamAnswer[]
+}
+
+model ExamAttempt {
+  id            String        @id @default(cuid())
+  examId        String
+  exam          Exam          @relation(fields: [examId], references: [id], onDelete: Cascade)
+  studentId     String
+  student       Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  token         String        @unique @default(cuid())
+  status        AttemptStatus @default(STARTED)
+  startedAt     DateTime      @default(now())
+  submittedAt   DateTime?
+  score         Int?
+  warningCount  Int           @default(0)
+  ipAddress     String?
+  questionOrder String?       // JSON array of question IDs in shuffled order
+  optionOrders  String?       // JSON object { [questionId]: string[] } shuffled option labels
+  answers       ExamAnswer[]
+
+  @@index([examId, studentId])
+}
+
+model ExamAnswer {
+  id              String       @id @default(cuid())
+  attemptId       String
+  attempt         ExamAttempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  questionId      String
+  question        Question     @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  selectedOption    String
+  optionOrder     String?      // JSON array of option labels in shuffled order
+
+  @@unique([attemptId, questionId])
+}
+
+model Notification {
+  id          String   @id @default(cuid())
+  type        String   // e.g. SCORE, EXAM_RESULT, ANNOUNCEMENT
+  title       String
+  message     String
+  data        String?  // JSON metadata
+  createdAt   DateTime @default(now())
+
+  recipients NotificationRecipient[]
+}
+
+model NotificationRecipient {
+  id             String       @id @default(cuid())
+  notificationId String
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  read           Boolean      @default(false)
+  readAt         DateTime?
+
+  @@unique([notificationId, userId])
+  @@index([userId, read])
+}
