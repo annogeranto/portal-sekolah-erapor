@@ -15,18 +15,23 @@ export async function GET(request: Request) {
     return Response.json({ error: "classSubjectId wajib diisi" }, { status: 400 });
   }
 
+  if (session.role !== Role.ADMIN && session.role !== Role.TEACHER) {
+    return Response.json({ error: "Tidak berwenang" }, { status: 403 });
+  }
+
   if (session.role === Role.TEACHER) {
     const teacher = await prisma.teacher.findUnique({
       where: { userId: session.userId },
     });
-    if (teacher) {
-      const cs = await prisma.classSubject.findUnique({
-        where: { id: classSubjectId },
-        select: { teacherId: true },
-      });
-      if (!cs || cs.teacherId !== teacher.id) {
-        return Response.json({ error: "Tidak berwenang" }, { status: 403 });
-      }
+    if (!teacher) {
+      return Response.json({ error: "Tidak berwenang" }, { status: 403 });
+    }
+    const cs = await prisma.classSubject.findUnique({
+      where: { id: classSubjectId },
+      select: { teacherId: true },
+    });
+    if (!cs || cs.teacherId !== teacher.id) {
+      return Response.json({ error: "Tidak berwenang" }, { status: 403 });
     }
   }
 

@@ -67,6 +67,11 @@ export async function createUser(
   state: FormState,
   formData: FormData
 ) {
+  const session = await getSession();
+  if (!session || session.role !== Role.ADMIN) {
+    return { message: "Tidak berwenang" };
+  }
+
   const data = Object.fromEntries(formData.entries());
 
   const validated = UserSchema.safeParse(data);
@@ -124,6 +129,11 @@ export async function createClass(
   state: FormState,
   formData: FormData
 ) {
+  const session = await getSession();
+  if (!session || session.role !== Role.ADMIN) {
+    return { message: "Tidak berwenang" };
+  }
+
   const data = Object.fromEntries(formData.entries());
   const validated = ClassSchema.safeParse(data);
   if (!validated.success) {
@@ -139,6 +149,11 @@ export async function createSubject(
   state: FormState,
   formData: FormData
 ) {
+  const session = await getSession();
+  if (!session || session.role !== Role.ADMIN) {
+    return { message: "Tidak berwenang" };
+  }
+
   const data = Object.fromEntries(formData.entries());
   const validated = SubjectSchema.safeParse(data);
   if (!validated.success) {
@@ -154,6 +169,11 @@ export async function assignClassSubject(
   state: FormState,
   formData: FormData
 ) {
+  const session = await getSession();
+  if (!session || session.role !== Role.ADMIN) {
+    return { message: "Tidak berwenang" };
+  }
+
   const data = Object.fromEntries(formData.entries());
   const validated = ClassSubjectSchema.safeParse(data);
   if (!validated.success) {
@@ -182,6 +202,11 @@ export async function createScore(
   state: FormState,
   formData: FormData
 ) {
+  const session = await getSession();
+  if (!session || (session.role !== Role.ADMIN && session.role !== Role.TEACHER)) {
+    return { message: "Tidak berwenang" };
+  }
+
   const data = Object.fromEntries(formData.entries());
   const validated = ScoreSchema.safeParse(data);
   if (!validated.success) {
@@ -195,6 +220,13 @@ export async function createScore(
 
   if (!student || !classSubject || student.classId !== classSubject.classId) {
     return { message: "Siswa tidak terdaftar pada kelas pembelajaran ini" };
+  }
+
+  if (session.role === Role.TEACHER) {
+    const teacher = await prisma.teacher.findUnique({ where: { userId: session.userId } });
+    if (!teacher || classSubject.teacherId !== teacher.id) {
+      return { message: "Tidak berwenang untuk kelas/mapel ini" };
+    }
   }
 
   await prisma.score.create({
@@ -225,10 +257,26 @@ export async function createExam(
   state: FormState,
   formData: FormData
 ) {
+  const session = await getSession();
+  if (!session || (session.role !== Role.ADMIN && session.role !== Role.TEACHER)) {
+    return { message: "Tidak berwenang" };
+  }
+
   const data = Object.fromEntries(formData.entries());
   const validated = ExamSchema.safeParse(data);
   if (!validated.success) {
     return { errors: flattenErrors(validated.error) };
+  }
+
+  if (session.role === Role.TEACHER) {
+    const teacher = await prisma.teacher.findUnique({ where: { userId: session.userId } });
+    const cs = await prisma.classSubject.findUnique({
+      where: { id: validated.data.classSubjectId },
+      select: { teacherId: true },
+    });
+    if (!teacher || !cs || cs.teacherId !== teacher.id) {
+      return { message: "Tidak berwenang untuk pembelajaran ini" };
+    }
   }
 
   await prisma.exam.create({ data: validated.data });
@@ -240,10 +288,28 @@ export async function createQuestion(
   state: FormState,
   formData: FormData
 ) {
+  const session = await getSession();
+  if (!session || (session.role !== Role.ADMIN && session.role !== Role.TEACHER)) {
+    return { message: "Tidak berwenang" };
+  }
+
   const data = Object.fromEntries(formData.entries());
   const validated = QuestionSchema.safeParse(data);
   if (!validated.success) {
     return { errors: flattenErrors(validated.error) };
+  }
+
+  const exam = await prisma.exam.findUnique({
+    where: { id: validated.data.examId },
+    include: { classSubject: true },
+  });
+  if (!exam) return { message: "Ujian tidak ditemukan" };
+
+  if (session.role === Role.TEACHER) {
+    const teacher = await prisma.teacher.findUnique({ where: { userId: session.userId } });
+    if (!teacher || exam.classSubject.teacherId !== teacher.id) {
+      return { message: "Tidak berwenang untuk ujian ini" };
+    }
   }
 
   const options = String(validated.data.options)

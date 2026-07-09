@@ -178,7 +178,7 @@ model ExamAttempt {
   optionOrders  String?       // JSON object { [questionId]: string[] } shuffled option labels
   answers       ExamAnswer[]
 
-  @@unique([examId, studentId])
+  @@index([examId, studentId])
 }
 
 model ExamAnswer {
