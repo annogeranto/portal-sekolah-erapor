@@ -1,10 +1,10 @@
-import { getSession } from "@/lib/session";
+import { getCurrentUser } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { LoginForm } from "./LoginForm";
 
 export default async function LoginPage() {
-  const session = await getSession();
-  if (session) redirect("/dashboard");
+  const user = await getCurrentUser();
+  if (user) redirect("/dashboard");
 
   return (
     <main className="flex min-h-screen items-center justify-center p-6">

@@ -6,17 +6,20 @@ import bcrypt from "bcryptjs";
 import { Role } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { createSession, deleteSession } from "@/lib/session";
+import { createSession, deleteSession, getSession } from "@/lib/session";
 import {
   ClassSchema,
   ClassSubjectSchema,
+  ExamSchema,
   FormState,
   LoginSchema,
+  QuestionSchema,
   ScoreSchema,
   StudentProfileSchema,
   SubjectSchema,
   UserSchema,
 } from "@/lib/definitions";
+import { headers } from "next/headers";
 
 function flattenErrors(error: z.ZodError<unknown>): Record<string, string[]> {
   const fieldErrors = error?.flatten?.().fieldErrors ?? {};
@@ -207,4 +210,233 @@ export async function createScore(
 
   revalidatePath("/guru/scores");
   return { success: true, message: "Nilai berhasil disimpan" };
+}
+
+function shuffle<T>(array: T[]): T[] {
+  const arr = [...array];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+export async function createExam(
+  state: FormState,
+  formData: FormData
+) {
+  const data = Object.fromEntries(formData.entries());
+  const validated = ExamSchema.safeParse(data);
+  if (!validated.success) {
+    return { errors: flattenErrors(validated.error) };
+  }
+
+  await prisma.exam.create({ data: validated.data });
+  revalidatePath("/guru/exams");
+  return { success: true, message: "Ujian berhasil dibuat" };
+}
+
+export async function createQuestion(
+  state: FormState,
+  formData: FormData
+) {
+  const data = Object.fromEntries(formData.entries());
+  const validated = QuestionSchema.safeParse(data);
+  if (!validated.success) {
+    return { errors: flattenErrors(validated.error) };
+  }
+
+  const options = String(validated.data.options)
+    .split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (options.length < 2) {
+    return { message: "Minimal dua pilihan jawaban" };
+  }
+
+  await prisma.question.create({
+    data: {
+      examId: validated.data.examId,
+      text: validated.data.text,
+      options: JSON.stringify(options),
+      correctAnswer: validated.data.correctAnswer,
+      weight: validated.data.weight,
+      order: validated.data.order,
+    },
+  });
+
+  revalidatePath(`/guru/exams/${validated.data.examId}/questions`);
+  return { success: true, message: "Soal berhasil ditambahkan" };
+}
+
+export async function startExam(
+  state: FormState,
+  formData: FormData
+): Promise<FormState> {
+  const session = await getSession();
+  if (!session || session.role !== Role.STUDENT) {
+    return { message: "Hanya siswa yang dapat memulai ujian" };
+  }
+
+  const examId = String(formData.get("examId") || "");
+  if (!examId) return { message: "Ujian tidak valid" };
+
+  const [student, exam] = await Promise.all([
+    prisma.student.findUnique({
+      where: { userId: session.userId },
+      include: { class: { include: { classSubjects: true } } },
+    }),
+    prisma.exam.findUnique({
+      where: { id: examId },
+      include: { questions: true, classSubject: true },
+    }),
+  ]);
+
+  if (!student || !exam || !exam.isActive) {
+    return { message: "Ujian tidak ditemukan atau tidak aktif" };
+  }
+
+  const assigned = student.class.classSubjects.some((cs) => cs.id === exam.classSubjectId);
+  if (!assigned) {
+    return { message: "Ujian ini tidak tersedia untuk kelas Anda" };
+  }
+
+  const active = await prisma.examAttempt.findFirst({
+    where: { examId, studentId: student.id, status: "STARTED" },
+  });
+  if (active) {
+    redirect(`/siswa/ujian/${active.token}`);
+  }
+
+  const attemptsCount = await prisma.examAttempt.count({
+    where: { examId, studentId: student.id },
+  });
+  if (attemptsCount >= exam.maxAttempts) {
+    return { message: "Anda sudah mencapai batas percobaan ujian" };
+  }
+
+  const questionIds = exam.questions.map((q) => q.id);
+  const shuffledQuestionIds = shuffle(questionIds);
+  const optionOrders: Record<string, string[]> = {};
+  for (const q of exam.questions) {
+    const opts = JSON.parse(q.options) as string[];
+    optionOrders[q.id] = shuffle(opts);
+  }
+
+  const headersList = await headers();
+  const ip = headersList.get("x-forwarded-for") || headersList.get("x-real-ip") || "unknown";
+
+  const attempt = await prisma.examAttempt.create({
+    data: {
+      examId,
+      studentId: student.id,
+      questionOrder: JSON.stringify(shuffledQuestionIds),
+      optionOrders: JSON.stringify(optionOrders),
+      ipAddress: ip,
+    },
+  });
+
+  redirect(`/siswa/ujian/${attempt.token}`);
+}
+
+export async function recordWarning(formData: FormData) {
+  const token = String(formData.get("token") || "");
+  if (!token) return { message: "Token tidak valid" };
+
+  const attempt = await prisma.examAttempt.findUnique({
+    where: { token },
+    include: { student: { include: { user: true } } },
+  });
+  if (!attempt || attempt.status !== "STARTED") {
+    return { message: "Ujian tidak aktif" };
+  }
+
+  const session = await getSession();
+  if (!session || session.userId !== attempt.student.user.id) {
+    return { message: "Tidak berwenang" };
+  }
+
+  const nextCount = attempt.warningCount + 1;
+  if (nextCount >= 3) {
+    await prisma.examAttempt.update({
+      where: { id: attempt.id },
+      data: { status: "ABORTED", warningCount: nextCount, submittedAt: new Date() },
+    });
+    return { aborted: true, message: "Ujian dibatalkan karena pelanggaran ke-3" };
+  }
+
+  await prisma.examAttempt.update({
+    where: { id: attempt.id },
+    data: { warningCount: nextCount },
+  });
+
+  return { warningCount: nextCount };
+}
+
+export async function submitExam(formData: FormData) {
+  const token = String(formData.get("token") || "");
+  const answersJson = String(formData.get("answers") || "{}");
+  if (!token) return { message: "Token tidak valid" };
+
+  let answers: Record<string, string>;
+  try {
+    answers = JSON.parse(answersJson);
+  } catch {
+    return { message: "Jawaban tidak valid" };
+  }
+
+  const attempt = await prisma.examAttempt.findUnique({
+    where: { token },
+    include: {
+      exam: { include: { questions: true } },
+      student: { include: { user: true } },
+      answers: true,
+    },
+  });
+
+  if (!attempt || attempt.status !== "STARTED") {
+    return { message: "Ujian tidak aktif atau sudah selesai" };
+  }
+
+  const session = await getSession();
+  if (!session || session.userId !== attempt.student.user.id) {
+    return { message: "Tidak berwenang" };
+  }
+
+  const questions = attempt.exam.questions;
+  let score = 0;
+  const totalWeight = questions.reduce((sum, q) => sum + q.weight, 0) || 1;
+
+  await prisma.$transaction(async (tx) => {
+    await tx.examAnswer.deleteMany({ where: { attemptId: attempt.id } });
+
+    const answerData = questions
+      .filter((q) => answers[q.id] !== undefined)
+      .map((q) => ({
+        attemptId: attempt.id,
+        questionId: q.id,
+        selectedOption: answers[q.id],
+      }));
+
+    await tx.examAnswer.createMany({ data: answerData });
+
+    for (const q of questions) {
+      const selected = answers[q.id];
+      if (selected && q.correctAnswer && selected === q.correctAnswer) {
+        score += q.weight;
+      }
+    }
+
+    await tx.examAttempt.update({
+      where: { id: attempt.id },
+      data: {
+        status: "SUBMITTED",
+        submittedAt: new Date(),
+        score: Math.round((score / totalWeight) * 100),
+      },
+    });
+  });
+
+  redirect(`/siswa/ujian/${token}/result`);
 }

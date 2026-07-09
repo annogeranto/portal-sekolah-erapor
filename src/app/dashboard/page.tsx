@@ -42,16 +42,21 @@ export default async function DashboardPage() {
             <ActionCard href="/admin/classes" title="Kelola Kelas" desc="Tambah kelas dan tahun ajaran" />
             <ActionCard href="/admin/subjects" title="Kelola Mapel" desc="Tambah mata pelajaran" />
             <ActionCard href="/guru/scores" title="Penilaian" desc="Input nilai harian & sumatif" />
+            <ActionCard href="/guru/exams" title="Ujian / CBT" desc="Buat dan kelola ujian" />
           </>
         )}
         {user.role === Role.TEACHER && (
           <>
             <ActionCard href="/guru/scores" title="Input Nilai" desc="Catat nilai harian dan sumatif" />
             <ActionCard href="/guru/export" title="E-Rapor Linker" desc="Unduh format Excel untuk E-Rapor" />
+            <ActionCard href="/guru/exams" title="Ujian / CBT" desc="Buat dan kelola ujian" />
           </>
         )}
         {user.role === Role.STUDENT && isStudent(user) && (
-          <ActionCard href="/siswa/nilai" title="Lihat Nilai" desc={`Kelas ${user.student.class?.name ?? "-"}`} />
+          <>
+            <ActionCard href="/siswa/nilai" title="Lihat Nilai" desc={`Kelas ${user.student.class?.name ?? "-"}`} />
+            <ActionCard href="/siswa/ujian" title="Ikut Ujian" desc="CBT dengan anti-kecurangan" />
+          </>
         )}
         {user.role === Role.PARENT && isParent(user) && (
           <ActionCard href="/orang-tua" title="Monitor Anak" desc={`Jumlah anak: ${user.parent.children.length}`} />

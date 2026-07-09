@@ -58,6 +58,23 @@ export const ScoreSchema = z.object({
   description: z.string().optional(),
 });
 
+export const ExamSchema = z.object({
+  title: z.string().min(1),
+  classSubjectId: z.string().min(1),
+  durationMinutes: z.coerce.number().min(1).default(60),
+  instructions: z.string().optional(),
+  maxAttempts: z.coerce.number().min(1).default(1),
+});
+
+export const QuestionSchema = z.object({
+  examId: z.string().min(1),
+  text: z.string().min(1),
+  options: z.string().min(1),
+  correctAnswer: z.string().optional(),
+  weight: z.coerce.number().min(0).default(1),
+  order: z.coerce.number().default(0),
+});
+
 export type FormState =
   | {
       errors?: Record<string, string[]>;

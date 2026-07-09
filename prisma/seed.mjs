@@ -86,6 +86,37 @@ async function main() {
     data: { parentId: parent.id, studentId: students[0].id },
   });
 
+  const exam = await prisma.exam.create({
+    data: {
+      title: "Ujian Bahasa Indonesia",
+      classSubjectId: cs1.id,
+      durationMinutes: 10,
+      instructions: "Pilih jawaban yang paling tepat.",
+      maxAttempts: 1,
+    },
+  });
+
+  await prisma.question.createMany({
+    data: [
+      {
+        examId: exam.id,
+        text: "Apa ibu kota Indonesia?",
+        options: JSON.stringify(["A. Jakarta", "B. Bandung", "C. Surabaya", "D. Medan"]),
+        correctAnswer: "A. Jakarta",
+        weight: 50,
+        order: 0,
+      },
+      {
+        examId: exam.id,
+        text: 'Siapa penulis "Ibu Kota"?',
+        options: JSON.stringify(["A. Chairil Anwar", "B. WR Supratman", "C. Mohammad Hatta", "D. Adam Malik"]),
+        correctAnswer: "A. Chairil Anwar",
+        weight: 50,
+        order: 1,
+      },
+    ],
+  });
+
   console.log("Seeded:", { admin: admin.email, teacher: teacher1User.email, students: studentsData.length });
 }
 
